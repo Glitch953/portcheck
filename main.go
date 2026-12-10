@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"flag"
 	"fmt"
 	"net"
@@ -11,6 +12,21 @@ import (
 	"sync"
 	"time"
 )
+
+// names for the ports people see most often
+var services = map[int]string{
+	21: "ftp", 22: "ssh", 23: "telnet", 25: "smtp", 53: "dns",
+	80: "http", 110: "pop3", 111: "rpcbind", 135: "msrpc", 139: "netbios",
+	143: "imap", 443: "https", 445: "smb", 993: "imaps", 995: "pop3s",
+	1433: "mssql", 3306: "mysql", 3389: "rdp", 5432: "postgres",
+	5900: "vnc", 6379: "redis", 8080: "http-alt", 8443: "https-alt",
+	27017: "mongodb",
+}
+
+type openPort struct {
+	Port    int    `json:"port"`
+	Service string `json:"service,omitempty"`
+}
 
 // parsePorts takes things like "80", "20-25" or "22,80,443-445"
 func parsePorts(s string) ([]int, error) {
@@ -46,10 +62,11 @@ func main() {
 	ports := flag.String("p", "1-1024", "ports, e.g. 80 or 1-1000 or 22,80,443")
 	timeout := flag.Int("t", 800, "timeout per port in ms")
 	workers := flag.Int("w", 100, "how many checks to run at once")
+	asJSON := flag.Bool("json", false, "print the result as JSON")
 	flag.Parse()
 
 	if *host == "" {
-		fmt.Println("usage: portcheck -host <host> [-p 1-1024] [-t 800] [-w 100]")
+		fmt.Println("usage: portcheck -host <host> [-p 1-1024] [-t 800] [-w 100] [-json]")
 		os.Exit(1)
 	}
 
@@ -89,11 +106,34 @@ func main() {
 	wg.Wait()
 
 	sort.Ints(open)
-	if len(open) == 0 {
+	secs := time.Since(start).Seconds()
+
+	found := []openPort{}
+	for _, p := range open {
+		found = append(found, openPort{Port: p, Service: services[p]})
+	}
+
+	if *asJSON {
+		out := map[string]interface{}{
+			"host":    *host,
+			"checked": len(list),
+			"seconds": float64(int(secs*10)) / 10,
+			"open":    found,
+		}
+		data, _ := json.MarshalIndent(out, "", "  ")
+		fmt.Println(string(data))
+		return
+	}
+
+	if len(found) == 0 {
 		fmt.Println("no open ports found")
 	}
-	for _, p := range open {
-		fmt.Printf("%d/tcp open\n", p)
+	for _, f := range found {
+		if f.Service != "" {
+			fmt.Printf("%d/tcp open  %s\n", f.Port, f.Service)
+		} else {
+			fmt.Printf("%d/tcp open\n", f.Port)
+		}
 	}
-	fmt.Printf("\nchecked %d ports in %.1fs\n", len(list), time.Since(start).Seconds())
+	fmt.Printf("\nchecked %d ports in %.1fs\n", len(list), secs)
 }
