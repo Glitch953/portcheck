@@ -26,10 +26,19 @@ var services = map[int]string{
 type openPort struct {
 	Port    int    `json:"port"`
 	Service string `json:"service,omitempty"`
+	Banner  string `json:"banner,omitempty"`
 }
 
 // parsePorts takes things like "80", "20-25" or "22,80,443-445"
 func parsePorts(s string) ([]int, error) {
+	if strings.ToLower(strings.TrimSpace(s)) == "top" {
+		var common []int
+		for p := range services {
+			common = append(common, p)
+		}
+		sort.Ints(common)
+		return common, nil
+	}
 	var out []int
 	for _, part := range strings.Split(s, ",") {
 		part = strings.TrimSpace(part)
@@ -59,14 +68,16 @@ func parsePorts(s string) ([]int, error) {
 
 func main() {
 	host := flag.String("host", "", "host or IP to check")
-	ports := flag.String("p", "1-1024", "ports, e.g. 80 or 1-1000 or 22,80,443")
+	ports := flag.String("p", "1-1024", "ports, e.g. 80 or 1-1000 or 22,80,443 or top")
 	timeout := flag.Int("t", 800, "timeout per port in ms")
 	workers := flag.Int("w", 100, "how many checks to run at once")
 	asJSON := flag.Bool("json", false, "print the result as JSON")
+	outFile := flag.String("o", "", "save the open ports to this file")
+	banner := flag.Bool("banner", false, "try to read a short banner from open ports")
 	flag.Parse()
 
 	if *host == "" {
-		fmt.Println("usage: portcheck -host <host> [-p 1-1024] [-t 800] [-w 100] [-json]")
+		fmt.Println("usage: portcheck -host <host> [-p 1-1024] [-t 800] [-w 100] [-json] [-o file] [-banner]")
 		os.Exit(1)
 	}
 
@@ -76,9 +87,19 @@ func main() {
 		os.Exit(1)
 	}
 
+	if net.ParseIP(*host) == nil {
+		addrs, err := net.LookupHost(*host)
+		if err != nil || len(addrs) == 0 {
+			fmt.Println("couldn't find that host:", *host)
+			os.Exit(1)
+		}
+		fmt.Fprintf(os.Stderr, "%s -> %s\n", *host, addrs[0])
+	}
+
 	jobs := make(chan int)
 	var mu sync.Mutex
 	var open []int
+	banners := map[int]string{}
 	var wg sync.WaitGroup
 
 	for i := 0; i < *workers; i++ {
@@ -89,9 +110,25 @@ func main() {
 				addr := net.JoinHostPort(*host, strconv.Itoa(p))
 				c, err := net.DialTimeout("tcp", addr, time.Duration(*timeout)*time.Millisecond)
 				if err == nil {
+					text := ""
+					if *banner {
+						c.SetReadDeadline(time.Now().Add(500 * time.Millisecond))
+						buf := make([]byte, 128)
+						n, _ := c.Read(buf)
+						if n > 0 {
+							text = strings.TrimSpace(strings.SplitN(string(buf[:n]), "\n", 2)[0])
+							for _, r := range text {
+								if r < 32 || r > 126 {
+									text = ""
+									break
+								}
+							}
+						}
+					}
 					c.Close()
 					mu.Lock()
 					open = append(open, p)
+					banners[p] = text
 					mu.Unlock()
 				}
 			}
@@ -110,7 +147,21 @@ func main() {
 
 	found := []openPort{}
 	for _, p := range open {
-		found = append(found, openPort{Port: p, Service: services[p]})
+		found = append(found, openPort{Port: p, Service: services[p], Banner: banners[p]})
+	}
+
+	if *outFile != "" {
+		var sb strings.Builder
+		for _, f := range found {
+			line := fmt.Sprintf("%d/tcp open %s", f.Port, f.Service)
+			sb.WriteString(strings.TrimSpace(line) + "\n")
+		}
+		err := os.WriteFile(*outFile, []byte(sb.String()), 0644)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "couldn't save the file:", err)
+		} else {
+			fmt.Fprintln(os.Stderr, "saved to", *outFile)
+		}
 	}
 
 	if *asJSON {
@@ -133,6 +184,9 @@ func main() {
 			fmt.Printf("%d/tcp open  %s\n", f.Port, f.Service)
 		} else {
 			fmt.Printf("%d/tcp open\n", f.Port)
+		}
+		if f.Banner != "" {
+			fmt.Printf("    banner: %s\n", f.Banner)
 		}
 	}
 	fmt.Printf("\nchecked %d ports in %.1fs\n", len(list), secs)
