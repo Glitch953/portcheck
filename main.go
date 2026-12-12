@@ -66,6 +66,24 @@ func parsePorts(s string) ([]int, error) {
 	return out, nil
 }
 
+// tryConnect dials the port. If it times out it tries again,
+// up to `retries` more times. A refused connection is not retried
+// because that means the port is really closed.
+func tryConnect(addr string, timeout time.Duration, retries int) (net.Conn, error) {
+	var c net.Conn
+	var err error
+	for i := 0; i <= retries; i++ {
+		c, err = net.DialTimeout("tcp", addr, timeout)
+		if err == nil {
+			return c, nil
+		}
+		if ne, ok := err.(net.Error); !ok || !ne.Timeout() {
+			break
+		}
+	}
+	return nil, err
+}
+
 func main() {
 	host := flag.String("host", "", "host or IP to check")
 	ports := flag.String("p", "1-1024", "ports, e.g. 80 or 1-1000 or 22,80,443 or top")
@@ -73,12 +91,17 @@ func main() {
 	workers := flag.Int("w", 100, "how many checks to run at once")
 	asJSON := flag.Bool("json", false, "print the result as JSON")
 	outFile := flag.String("o", "", "save the open ports to this file")
+	retry := flag.Int("retry", 0, "extra tries when a port times out")
 	banner := flag.Bool("banner", false, "try to read a short banner from open ports")
 	flag.Parse()
 
 	if *host == "" {
-		fmt.Println("usage: portcheck -host <host> [-p 1-1024] [-t 800] [-w 100] [-json] [-o file] [-banner]")
+		fmt.Println("usage: portcheck -host <host> [-p 1-1024] [-t 800] [-w 100] [-retry 0] [-json] [-o file] [-banner]")
 		os.Exit(1)
+	}
+
+	if *retry < 0 {
+		*retry = 0
 	}
 
 	list, err := parsePorts(*ports)
@@ -108,7 +131,7 @@ func main() {
 			defer wg.Done()
 			for p := range jobs {
 				addr := net.JoinHostPort(*host, strconv.Itoa(p))
-				c, err := net.DialTimeout("tcp", addr, time.Duration(*timeout)*time.Millisecond)
+				c, err := tryConnect(addr, time.Duration(*timeout)*time.Millisecond, *retry)
 				if err == nil {
 					text := ""
 					if *banner {
