@@ -1,6 +1,6 @@
 # portcheck
 
-Its a smaill cli tool based on go.
+Its a small cli tool based on go.
 
 ## Description
 
