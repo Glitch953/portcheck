@@ -1,15 +1,13 @@
 # portcheck
 
-A small command line tool that checks which TCP ports are open on a host.
+Its a smaill cli tool based on go.
 
 ## Description
 
-portcheck connects to the ports you choose and tells you which ones answer.
-It is a single file that runs on Linux and Windows, so there is nothing to install.
-You can pick the ports, the timeout, how many checks run at once, and how many times
-it should try again when a port times out. The result can be printed as plain text,
-printed as JSON, or saved to a file. It can also read the first line a service sends
-(a banner), like the SSH version.
+portcheck its a tool based on go its a small too tell you the openports you scan them
+on the ip you have its work on linux windows and a one folder install it and run 
+you can pick the port and there a timeout after it will be stop working
+the result can be printed output a json or a palin text
 
 Only use it on machines you own or have permission to test.
 
@@ -19,18 +17,16 @@ Only use it on machines you own or have permission to test.
 
 ## Getting Started
 
-### Dependencies
-
 * Linux or Windows (64 bit)
 * Nothing else if you use the release files
 * Go 1.21 or newer, only if you want to build it yourself
 
-### Installing
+### Downloading
 
 * Go to the Releases page and download the file for your system:
     * `portcheck-linux-amd64`
     * `portcheck-windows-amd64.exe`
-* On Linux make it executable:
+* On Linux:
 
 ```
 chmod +x portcheck-linux-amd64
@@ -114,7 +110,7 @@ checked 1024 ports in 1.3s
 A few things to know:
 
 * If you give a name like scanme.nmap.org, it prints the IP it found before it starts.
-  If the name can't be found, it stops.
+  If the name can't be found, it stop working.
 * `-p top` checks only the common ports that have a service name.
 * `-banner` waits up to half a second for each open port. Many services
   (like web servers) say nothing, so there is no banner for them.
